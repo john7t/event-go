@@ -1168,8 +1168,9 @@ function buildCheckinStatusFromLog(entries, roundNumber, names) {
 
 // 跟 GAS getMissingRoster 一樣：1 到各車預期人數之間，這一輪沒出現的項次；
 // 名字從這個活動任何一輪「同一台車、同一個項次」最新回報的人去找
-function buildMissingRosterFromLog(entries, round, roundNumber, names) {
+function buildMissingRosterFromLog(entries, round, roundNumber, names, rosters) {
   names = names || {};
+  rosters = rosters || {};
   const expected = round.expectedCounts || {};
   const present = {}, history = {};
   entries.forEach(e => {
@@ -1182,6 +1183,15 @@ function buildMissingRosterFromLog(entries, round, roundNumber, names) {
   });
   const byBus = {};
   (round.busLabels || []).forEach(bus => {
+    // 有匯入乘客名單：以名單為準（不搭車的人不算未報到），名字用名單上的名字
+    const roster = rosters[bus];
+    if (roster && roster.passengers && roster.passengers.length) {
+      const missing = sortRosterPassengers(roster.passengers)
+        .filter(p => !p.noBus && !(present[bus] && present[bus].has(String(p.no))))
+        .map(p => ({ rosterNumber: p.no, displayName: p.name }));
+      if (missing.length) byBus[bus] = missing;
+      return;
+    }
     const count = Number(expected[bus]) || 0;
     if (!count) return;
     const missing = [];
@@ -1194,6 +1204,99 @@ function buildMissingRosterFromLog(entries, round, roundNumber, names) {
     if (missing.length) byBus[bus] = missing;
   });
   return { byBus };
+}
+
+/* ------------------------------------------------------------
+   乘客名單（公開表 rosters 分頁，key = 活動代碼:車號）
+   ------------------------------------------------------------ */
+// 給其他 AI 辨識名單圖片用的描述詞（匯入頁面有「複製描述詞」按鈕）
+const ROSTER_AI_PROMPT = "請辨識我上傳的報到名單圖片（可能有好幾張），輸出成一份 JSON。規則如下：\n\n【一、車號】\n- 一張圖就是一台車。\n- 車號以圖片標題為準：標題裡有「(A車)」「(B車)」這類字樣，就用那個字母或數字。\n- 標題沒有寫車號時，才依我上傳的順序，依序當作 A、B、C 車。\n- 我上傳的順序可能是亂的，輸出時請依車號排序（A、B、C…）。\n\n【二、每一列輸出一位乘客】\n- no：「項次」欄的數字，輸出數字。\n- name：「姓名」欄去掉所有括號之後的文字，前後不要留空白。\n- note：姓名後面所有括號裡的文字，用「、」連接；沒有就輸出 \"\"。\n  括號可能是全形（）或半形()，也可能好幾個連在一起：\n  「歐文(不機)(不船)」→ name「歐文」、note「不機、不船」\n  「阿中(KEVIN友)」→ name「阿中」、note「KEVIN友」\n- leader：「備註」欄寫「車長」的人填 true，其他人填 false。\n- noBus：「項次」那一格是綠色底色的人填 true（代表不搭車），其他人填 false。\n  只看項次格的底色，不要依括號文字自己判斷。\n\n【三、房間（只有圖上有房型時才需要）】\n房型寫在「備註」欄（例如「雙人房」「4 人房」「6 人房」「雙人房（陽台）」「雙床房（好客文旅）」），\n而且常是合併儲存格，跨好幾列。同一個合併儲存格裡的所有人，就是同一間房。\n- 房號由你依序編：從車號最前面那台車開始，每張圖先看左欄由上到下，再看右欄由上到下，\n  每遇到一個新的房型儲存格，房號就加 1。第一間是 1，下一台車接續編號，不要從 1 重來。\n- 每位乘客加上：\n  roomNo：房號（數字）\n  roomType：房型文字，照圖上原樣\n  roomSize：這間房共有幾列乘客\n  roommates：同房其他人的項次（數字陣列，不含自己）\n- 圖上完全沒有房型時，roomNo、roomType 填 null，roomSize 填 0，roommates 填 []。\n- 例：項次 3、4 同一個「雙人房」，而且是第 2 間房 →\n  項次 3：roomNo 2、roomSize 2、roommates [4]\n  項次 4：roomNo 2、roomSize 2、roommates [3]\n\n【四、注意事項】\n- 照圖上原樣辨識，不要翻譯、不要改字。英文大小寫與空格照抄。\n- 項次如果有跳號（例如 18 之後直接是 20），就照圖上輸出，不要補號，也不要重新編號。\n- 一格裡有兩個人（例如「倫(高雄)+清(加床)」），保留成一筆：\n  name 寫「倫+清」，note 寫「倫:高雄、清:加床」。\n- 空白列不要輸出。\n- 看不清楚的字照最可能的辨識結果填寫，並在該筆加上 \"uncertain\": true。\n\n【五、輸出格式】只輸出 JSON，不要加任何說明文字：\n{\n  \"title\": \"活動標題（去掉車號的共同部分，例如「11/22陽光溫泉一日遊」）\",\n  \"buses\": [\n    { \"bus\": \"A\", \"title\": \"這張圖的完整標題\", \"leaderNo\": 1, \"count\": 44 }\n  ],\n  \"rooms\": [\n    { \"roomNo\": 1, \"bus\": \"A\", \"roomType\": \"雙人房\", \"members\": [1, 2] }\n  ],\n  \"passengers\": [\n    { \"bus\": \"A\", \"no\": 1, \"name\": \"獅子丸\", \"note\": \"\", \"leader\": false, \"noBus\": false,\n      \"roomNo\": 1, \"roomType\": \"雙人房\", \"roomSize\": 2, \"roommates\": [2] },\n    { \"bus\": \"A\", \"no\": 9, \"name\": \"歐文\", \"note\": \"不機、不船\", \"leader\": false, \"noBus\": true,\n      \"roomNo\": 5, \"roomType\": \"雙人房（陽台）\", \"roomSize\": 2, \"roommates\": [10] }\n  ]\n}\n沒有房型的活動，rooms 輸出 []。\n\n【六、輸出前請自我檢查】\n1. 每台車的 count，要等於那張圖上有名字的列數，也要等於 passengers 裡那台車的筆數。\n2. leaderNo 要等於那台車 leader 為 true 的人的項次；沒有車長填 null。\n3. rooms 裡每間房的 members，要跟每位乘客的 roommates 互相對得起來；\n   每位有房號的乘客都要出現在一間房裡，而且只出現一次。";
+
+// 這個活動各車的乘客名單：{ A: { bus, title, leaderNo, passengers: [...] }, B: ... }；讀不到回傳 null
+async function fetchRosters(activityId) {
+  const all = await fetchPublicJson("rosters");
+  if (!all) return null;
+  const out = {};
+  Object.keys(all).forEach(k => {
+    const i = k.indexOf(":");
+    if (k.slice(0, i) === String(activityId)) out[k.slice(i + 1)] = all[k];
+  });
+  return out;
+}
+
+async function apiSaveRoster(requestedBy, requestedByName, activityId, buses) {
+  const res = await apiPost("saveRoster", { requestedBy, requestedByName, activityId, buses });
+  // 存檔後清掉本機的名單暫存與版本表，下一次讀取就會拿到剛存的內容
+  try { localStorage.removeItem("pub:rosters"); } catch (e) {}
+  getPublicVersions(true);
+  return res;
+}
+
+// 依項次排序，不搭車的人放最後
+function sortRosterPassengers(list) {
+  return [...list].sort((a, b) => (a.noBus === b.noBus ? 0 : a.noBus ? 1 : -1) || (Number(a.no) - Number(b.no)));
+}
+
+// 解析 AI 輸出的 JSON（容許前後有 ```json 這類文字），整理成 { title, buses: { A: {...} } }
+function parseRosterJson(text) {
+  let t = String(text || "").trim();
+  const start = t.indexOf("{"), startArr = t.indexOf("[");
+  if (startArr >= 0 && (start < 0 || startArr < start)) t = t.slice(startArr, t.lastIndexOf("]") + 1);
+  else if (start >= 0) t = t.slice(start, t.lastIndexOf("}") + 1);
+  const data = JSON.parse(t);
+  const passengers = Array.isArray(data) ? data : (data.passengers || []);
+  if (!passengers.length) throw new Error("JSON 裡找不到 passengers（乘客清單）");
+  const meta = {};
+  (data.buses || []).forEach(b => { if (b && b.bus != null) meta[String(b.bus).trim()] = b; });
+  const buses = {};
+  passengers.forEach(p => {
+    const bus = String(p.bus == null ? "A" : p.bus).trim().replace(/車$/, "") || "A";
+    const m = meta[bus] || {};
+    buses[bus] = buses[bus] || { bus, title: m.title || data.title || "", expectedCount: m.count != null ? Number(m.count) : null,
+      expectedLeaderNo: m.leaderNo != null ? Number(m.leaderNo) : null, passengers: [] };
+    buses[bus].passengers.push({
+      no: Number(p.no) || 0, name: String(p.name || "").trim(), note: String(p.note || "").trim(),
+      leader: !!p.leader, noBus: !!p.noBus, uncertain: !!p.uncertain,
+      roomNo: p.roomNo == null || p.roomNo === "" ? null : Number(p.roomNo),
+      roomType: p.roomType || null, roomSize: Number(p.roomSize) || 0,
+      roommates: Array.isArray(p.roommates) ? p.roommates.map(Number) : [],
+    });
+  });
+  return { title: data.title || "", buses };
+}
+
+// 依房號重新計算每個人的同房人數與室友（手動改過房號之後用）
+function recomputeRooms(buses) {
+  Object.values(buses).forEach(b => {
+    const byRoom = {};
+    b.passengers.forEach(p => { if (p.roomNo != null && !isNaN(p.roomNo)) (byRoom[p.roomNo] = byRoom[p.roomNo] || []).push(p); });
+    b.passengers.forEach(p => {
+      const mates = p.roomNo != null ? (byRoom[p.roomNo] || []) : [];
+      p.roomSize = mates.length;
+      p.roommates = mates.filter(x => x !== p).map(x => x.no);
+    });
+  });
+}
+
+// 匯入前的檢查：回傳問題清單（不擋存檔，只提醒）
+function checkRosterProblems(buses) {
+  const problems = [];
+  Object.values(buses).forEach(b => {
+    const seen = {};
+    b.passengers.forEach(p => {
+      if (!p.name) problems.push(`${b.bus} 車項次 ${p.no || "?"} 沒有名字`);
+      if (!p.no) problems.push(`${b.bus} 車「${p.name}」沒有項次`);
+      if (p.no && seen[p.no]) problems.push(`${b.bus} 車項次 ${p.no} 重複`);
+      seen[p.no] = true;
+    });
+    if (b.expectedCount != null && b.expectedCount !== b.passengers.length)
+      problems.push(`${b.bus} 車：AI 說有 ${b.expectedCount} 人，實際辨識出 ${b.passengers.length} 人`);
+    const leaders = b.passengers.filter(p => p.leader);
+    if (leaders.length > 1) problems.push(`${b.bus} 車有 ${leaders.length} 位車長`);
+    const unsure = b.passengers.filter(p => p.uncertain).length;
+    if (unsure) problems.push(`${b.bus} 車有 ${unsure} 筆 AI 不確定（黃底），請特別確認`);
+  });
+  return problems;
 }
 
 async function apiGetCheckinNames(requestedBy, activityId) {
