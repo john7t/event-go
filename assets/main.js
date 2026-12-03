@@ -1094,6 +1094,117 @@ async function apiGetMyRosterNumber(activityId, busLabel, userId) {
   return res ? res.rosterNumber : null;
 }
 
+/* ------------------------------------------------------------
+   上車報到：公開表 checkin-log（gviz 查詢）
+   每列一筆「上車登記」或「我在路上」：{ type, round, bus, u, roster, delay, t }
+   u 是 userId 雜湊前 16 碼（前面加 h），不含名字；名字只有管理者頁面才向 GAS 拿。
+   ------------------------------------------------------------ */
+async function checkinUserCode(userId) {
+  const h = await hashUserId(userId);
+  return h ? "h" + h.slice(0, 16) : null;
+}
+
+// 查詢 checkin-log；filters 例如 { activityId, round } 或 { activityId, u }。
+// 讀不到回傳 null（呼叫端退回 GAS）；查得到但沒資料回傳 []。
+async function fetchCheckinLog(filters) {
+  if (!CONFIG.PUBLIC_SHEET_ID) return null;
+  const esc = v => String(v).replace(/'/g, "");
+  const where = [];
+  if (filters.activityId) where.push(`D = '${esc(filters.activityId)}'`);
+  if (filters.round) where.push(`A = '${esc(filters.activityId)}:${esc(filters.round)}'`);
+  if (filters.u) where.push(`E = '${esc(filters.u)}'`);
+  const tq = "select C" + (where.length ? " where " + where.join(" and ") : "");
+  const url = `https://docs.google.com/spreadsheets/d/${CONFIG.PUBLIC_SHEET_ID}/gviz/tq` +
+    `?tqx=out:json&headers=1&sheet=checkin-log&tq=${encodeURIComponent(tq)}&_t=${Date.now()}`;
+  try {
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = parseGvizResponse(await res.text());
+    if (data.status === "error" || !data.table) return null;
+    const cols = data.table.cols.map(c => String(c.label || "").trim());
+    if (cols[0] !== "json") return null; // 分頁不存在時 gviz 可能回傳別的分頁
+    return (data.table.rows || []).map(r => {
+      const v = r.c && r.c[0] && r.c[0].v;
+      try { return v ? JSON.parse(v) : null; } catch (e) { return null; }
+    }).filter(Boolean);
+  } catch (e) {
+    console.warn("讀取 checkin-log 失敗", e);
+    return null;
+  }
+}
+
+function fmtCheckinLogTime(t) {
+  const d = new Date(Number(t));
+  if (isNaN(d)) return "";
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+// 跟 GAS getCheckinStatus 一樣的算法：每人只算最新一筆登記；晚到回報也是每人最新一筆
+function buildCheckinStatusFromLog(entries, roundNumber, names) {
+  names = names || {};
+  const latest = (type) => {
+    const byU = {};
+    entries.forEach(e => {
+      if (e.type !== type || String(e.round) !== String(roundNumber)) return;
+      if (!byU[e.u] || Number(e.t) > Number(byU[e.u].t)) byU[e.u] = e;
+    });
+    return Object.values(byU);
+  };
+  const checkins = latest("checkin");
+  const byBus = {};
+  checkins.forEach(e => {
+    const bus = e.bus || "(未指定車次)";
+    (byBus[bus] = byBus[bus] || []).push({
+      u: e.u, busLabel: e.bus, rosterNumber: e.roster || "", createdAt: fmtCheckinLogTime(e.t),
+      displayName: names[e.u] || "",
+    });
+  });
+  const delays = latest("delay").map(e => ({
+    u: e.u, busLabel: e.bus, delayMinutes: e.delay, createdAt: fmtCheckinLogTime(e.t), displayName: names[e.u] || "",
+  }));
+  return { total: checkins.length, byBus, delays };
+}
+
+// 跟 GAS getMissingRoster 一樣：1 到各車預期人數之間，這一輪沒出現的項次；
+// 名字從這個活動任何一輪「同一台車、同一個項次」最新回報的人去找
+function buildMissingRosterFromLog(entries, round, roundNumber, names) {
+  names = names || {};
+  const expected = round.expectedCounts || {};
+  const present = {}, history = {};
+  entries.forEach(e => {
+    if (e.type !== "checkin") return;
+    const bus = String(e.bus || ""), num = String(e.roster || "").trim();
+    if (!num) return;
+    if (String(e.round) === String(roundNumber)) (present[bus] = present[bus] || new Set()).add(num);
+    history[bus] = history[bus] || {};
+    if (!history[bus][num] || Number(e.t) > Number(history[bus][num].t)) history[bus][num] = e;
+  });
+  const byBus = {};
+  (round.busLabels || []).forEach(bus => {
+    const count = Number(expected[bus]) || 0;
+    if (!count) return;
+    const missing = [];
+    for (let i = 1; i <= count; i++) {
+      const num = String(i);
+      if (present[bus] && present[bus].has(num)) continue;
+      const known = (history[bus] || {})[num];
+      missing.push({ rosterNumber: i, u: known ? known.u : "", displayName: known ? (names[known.u] || "") : "" });
+    }
+    if (missing.length) byBus[bus] = missing;
+  });
+  return { byBus };
+}
+
+async function apiGetCheckinNames(requestedBy, activityId) {
+  return apiGet("checkinNames", { requestedBy, activityId });
+}
+
+// 讓 GAS 保持熱啟動（報到進行中由管理者頁面定時呼叫；GAS 收到 ping 什麼都不讀直接回傳）
+function pingGas() {
+  fetch(`${CONFIG.API_BASE}?action=ping&_t=${Date.now()}`, { cache: "no-store" }).catch(() => {});
+}
+
 async function apiGetMissingRoster(requestedBy, activityId, roundNumber) {
   return apiGet("missingRoster", { requestedBy, activityId, roundNumber });
 }
