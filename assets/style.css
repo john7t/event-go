@@ -30,13 +30,22 @@ a{color:inherit;}
   padding: 16px 20px;
   display:flex; align-items:baseline; justify-content:space-between; gap:12px;
 }
+.topbar.topbar-compact{ padding: 12px 20px; }
 .topbar h1{
   font-family:'Fraunces', serif; font-weight:700; font-size: 1.3rem; margin:0;
   letter-spacing: 0.02em;
 }
+.clickable-title{ cursor:pointer; display:flex; align-items:center; gap:6px; }
+.share-hint{ font-size:0.8rem; opacity:0.6; }
+.clickable-title:hover .share-hint{ opacity:1; }
 .topbar .eyebrow{
   font-family:'IBM Plex Mono', monospace; font-size: 0.65rem; letter-spacing:0.14em;
   color: var(--sand); text-transform:uppercase; display:block; margin-bottom:2px;
+}
+#managerArea{ display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; max-width:55%; }
+.manager-link{
+  color:#F6F1E4 !important; border-color:#F6F1E4 !important;
+  font-size:0.78rem; padding:6px 10px;
 }
 
 .share-bar{
@@ -48,6 +57,23 @@ a{color:inherit;}
 .share-bar button{
   margin-left:auto;
 }
+
+.sort-bar{
+  display:flex; align-items:center; gap:8px; justify-content:flex-end;
+  padding: 8px 20px; font-family:'IBM Plex Mono', monospace; font-size:0.75rem; color:#666;
+}
+.sort-bar select{
+  font-family:'Inter', sans-serif; font-size:0.8rem;
+  border:1.5px solid var(--line); border-radius:8px; padding:6px 10px;
+  background:#fff; color: var(--ink);
+}
+
+.cache-bar{
+  display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+  padding: 6px 20px 14px; font-family:'IBM Plex Mono', monospace; font-size:0.72rem; color:#999;
+}
+.cache-bar .btn{ font-size:0.75rem; padding:6px 14px; margin-left:auto; }
+.cache-status-msg{ color: var(--teal); }
 
 .grid{
   display:grid; gap: 22px;
@@ -133,6 +159,10 @@ button, .btn{
   border:none; border-radius: 8px; padding: 9px 14px;
   cursor:pointer; text-align:center; text-decoration:none; display:inline-block;
 }
+button:disabled, .btn:disabled, button[disabled], .btn[disabled]{
+  background: #e5e2d8 !important; color:#9b9689 !important; border-color:#d8d4c4 !important;
+  cursor:not-allowed; opacity:1;
+}
 .btn-primary{ background: var(--ink); color: var(--paper); flex:1; }
 .btn-ghost{ background: transparent; color: var(--ink); border:1.5px solid var(--ink); flex:1; }
 .btn-teal{ background: var(--teal); color:#fff; }
@@ -148,12 +178,61 @@ button, .btn{
   font-family:'IBM Plex Mono', monospace; font-size:0.7rem; letter-spacing:0.14em;
   text-transform:uppercase; color: var(--teal); margin: 28px 0 10px; display:block;
 }
-.itinerary-list{ list-style:none; margin:0; padding:0; border-left:2px dashed var(--line); }
+.itinerary-list{ list-style:none; margin:0 0 0 62px; padding:0; border-left:2px dashed var(--line); }
 .itinerary-list li{ position:relative; padding: 6px 0 14px 22px; font-size:0.95rem; line-height:1.5; }
 .itinerary-list li::before{
-  content:""; position:absolute; left:-6px; top:9px; width:10px; height:10px;
-  border-radius:50%; background: var(--teal);
+  content:""; position:absolute; left:-6px; top: calc(6px + (0.95rem * 1.5 - 10px) / 2);
+  width:10px; height:10px;
+  border-radius:50%; background: var(--teal); box-shadow: 0 0 0 3px rgba(47,122,114,0.15);
 }
+.itinerary-time{
+  position:absolute; left:-62px; top:6px; width:44px; text-align:right; line-height:1.5;
+  font-family:'IBM Plex Mono', monospace; font-size:0.75rem; font-weight:600; color: var(--teal);
+}
+.itinerary-day{ margin-bottom: 24px; }
+.itinerary-day:last-child{ margin-bottom: 0; }
+.itinerary-day-title{
+  font-family:'IBM Plex Mono', monospace; font-size:0.7rem; letter-spacing:0.14em;
+  text-transform:uppercase; color: var(--teal); margin: 0 0 10px; display:block;
+}
+.itinerary-inline-link{
+  display:inline-flex; align-items:center; gap:4px;
+  background: rgba(47,122,114,0.10); color: var(--teal); font-weight:600;
+  padding: 4px 10px; border-radius:8px; text-decoration:none; font-size:0.9rem;
+}
+.itinerary-inline-link:hover{ background: rgba(47,122,114,0.18); }
+.notes-box{
+  background: rgba(231,199,122,0.18); border-left:3px solid var(--sand);
+  border-radius:8px; padding:10px 14px; margin-bottom:6px;
+}
+.notes-box p{ margin:0 0 4px; font-size:0.9rem; line-height:1.5; }
+.notes-box p:last-child{ margin-bottom:0; }
+.oa-reminder{
+  background: rgba(216,87,42,0.08); border:1.5px solid var(--stamp); border-radius:10px;
+  padding: 12px 14px; font-size:0.85rem; line-height:1.5; margin: 10px 0;
+}
+.oa-reminder b{ color: var(--stamp); }
+.manager-toolbar{ display:flex; flex-direction:column; gap:8px; }
+.manager-toolbar .btn{ font-size:0.85rem; padding:9px 12px; text-align:left; }
+
+/* ---- 管理員 FAB（浮動按鈕）+ 彈出選單 ---- */
+.manager-fab{
+  position:fixed; right:18px; bottom:24px; z-index:40;
+  width:52px; height:52px; border-radius:50%; border:none;
+  background: var(--ink); color:#fff; font-size:1.3rem;
+  box-shadow: 0 8px 20px rgba(23,35,61,0.35); cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+}
+.manager-fab:active{ transform: scale(0.94); }
+.manager-popover{
+  position:fixed; right:18px; bottom:84px; z-index:40;
+  width:min(260px, calc(100vw - 36px));
+  background:#fff; border-radius:14px; padding:14px;
+  box-shadow: 0 12px 30px rgba(23,35,61,0.28);
+}
+.waitlist-toggle{ font-weight:600; }
+.waitlist-toggle-on{ background: rgba(47,122,114,0.12); border:1.5px solid var(--teal); color: var(--teal); }
+.waitlist-toggle-off{ background: rgba(216,87,42,0.1); border:1.5px solid var(--stamp); color: var(--stamp); }
 .video-wrap{ position:relative; width:100%; aspect-ratio:16/9; border-radius:12px; overflow:hidden; background:#000; }
 .video-wrap iframe{ width:100%; height:100%; border:0; }
 
@@ -166,3 +245,186 @@ button, .btn{
 .join-note{ font-size:0.82rem; color:#777; margin: 8px 0 12px; }
 
 .empty, .loading{ padding: 60px 20px; text-align:center; color:#888; font-family:'IBM Plex Mono', monospace; }
+.spinner-wrap{ display:flex; justify-content:center; padding:40px 0; }
+.spinner{
+  width:32px; height:32px; border-radius:50%;
+  border:3px solid rgba(23,35,61,0.15); border-top-color: var(--teal, #2F7A72);
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin{ to{ transform:rotate(360deg); } }
+
+/* ---- multi youtube / map items ---- */
+.media-item{ margin-bottom: 16px; }
+.media-label{ font-size:0.85rem; font-weight:600; margin: 0 0 6px; }
+.map-list{ display:flex; flex-direction:column; gap:8px; }
+.map-link{ text-align:left; }
+
+/* ---- admin pages ---- */
+.admin-wrap{ max-width: 640px; margin:0 auto; padding: 20px; }
+.nav-links{ display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap; }
+.nav-links .btn{ font-size:0.82rem; padding:8px 14px; }
+.field{ margin-bottom: 14px; display:flex; flex-direction:column; gap:6px; }
+.field label{ font-size:0.8rem; font-weight:600; color:#555; }
+.field input, .field textarea{
+  font-family:'Inter', sans-serif; font-size:0.9rem;
+  border:1.5px solid var(--line); border-radius:8px; padding:9px 10px;
+  background:#fff; color: var(--ink);
+}
+.field textarea{ min-height:70px; font-family:'IBM Plex Mono', monospace; font-size:0.8rem; }
+.field textarea.itinerary-day-textarea, .field textarea.tall-textarea{ min-height:160px; }
+.field small{ color:#888; font-size:0.72rem; }
+
+.waitlist-row{
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  background:#fff; border-radius:10px; padding:12px 14px; margin-bottom:10px;
+  box-shadow: 0 6px 16px rgba(23,35,61,0.06);
+}
+.waitlist-row .name{ font-weight:600; }
+.waitlist-row .meta{ font-size:0.75rem; color:#888; font-family:'IBM Plex Mono', monospace; }
+.waitlist-row .meta div{ margin-top:2px; }
+.waitlist-activity-section{ margin-bottom:24px; }
+.waitlist-activity-section:last-child{ margin-bottom:0; }
+.waitlist-activity-title{
+  font-weight:700; font-size:0.95rem; padding-bottom:8px; margin-bottom:8px;
+  border-bottom:1.5px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:8px;
+}
+.badge{ padding:2px 8px; border-radius:20px; font-size:0.7rem; font-weight:600; }
+.badge.waiting{ background:rgba(231,199,122,0.3); color:#8a6d1d; }
+.badge.notified{ background:rgba(47,122,114,0.15); color:var(--teal); }
+.badge.joined{ background:rgba(47,122,114,0.25); color:var(--teal); }
+.badge.cancelled{ background:rgba(216,87,42,0.12); color:var(--stamp); }
+
+/* ---- 閱讀記錄：日期分隔條 ---- */
+.log-date-header{
+  background: rgba(23,35,61,0.06); border-radius: 12px;
+  padding: 10px 16px; font-weight:700; font-size:0.95rem; color: var(--ink);
+  margin: 18px 0 10px; display:flex; align-items:center; gap:8px;
+}
+.log-date-header:first-child{ margin-top:0; }
+
+/* ---- 閱讀記錄：每一筆是自己獨立的卡片 ---- */
+.log-card{
+  background:#fff; border-radius:14px; padding:14px 16px; margin-bottom:10px;
+  box-shadow: 0 6px 16px rgba(23,35,61,0.06);
+}
+.log-card-top{ display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+.log-time{
+  font-family:'IBM Plex Mono', monospace; font-weight:700; font-size:1.1rem; color: var(--ink);
+}
+.log-body{ font-size:0.88rem; line-height:1.6; margin:0; color:#444; }
+.log-body b{ color: var(--ink); }
+
+.action-pill{
+  display:inline-block; padding:4px 12px; border-radius:10px;
+  font-size:0.75rem; font-weight:700; white-space:nowrap;
+}
+.action-open{ background: rgba(60,110,200,0.14); color:#3C6EC8; }
+.action-joined{ background: rgba(47,122,114,0.16); color:#2F7A72; }
+.action-waitlisted{ background: rgba(216,87,42,0.14); color:#C2632F; }
+.action-shared{ background: rgba(231,199,122,0.45); color:#8a6d1d; }
+.action-notified{ background: rgba(139,92,193,0.16); color:#7A4FBD; }
+.action-confirm-open{ background: rgba(0,0,0,0.07); color:#555; }
+.action-cancelled{ background: rgba(216,87,42,0.14); color:#C2632F; }
+.action-expired{ background: rgba(0,0,0,0.10); color:#444; }
+
+.hide-mine-row{
+  display:flex; align-items:center; gap:8px; font-size:0.85rem; color:#555; margin-top:10px;
+}
+
+/* ---- 面板標題同一列放重新整理按鈕 ---- */
+.panel-title-row{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.panel-title-inline{
+  font-family:'Fraunces', serif; font-weight:700; font-size:1.05rem; margin:0;
+  display:flex; align-items:center; gap:8px;
+}
+.refresh-btn{ font-size:0.82rem; padding:8px 14px; white-space:nowrap; }
+
+
+/* ---- 個人頁面（me.html）：每筆是自己獨立的卡片 ---- */
+.my-activity-card{
+  display:flex; align-items:center; justify-content:space-between; gap:14px;
+  background:#fff; border-radius:14px; padding:16px; margin-bottom:12px;
+  box-shadow: 0 6px 16px rgba(23,35,61,0.06);
+  text-decoration:none; color: var(--ink);
+}
+.my-activity-main{ flex:1; min-width:0; }
+.my-activity-title{ font-weight:700; font-size:1.02rem; margin:0 0 6px; line-height:1.35; }
+.my-activity-date{ font-size:0.85rem; color:#888; margin:0; }
+
+.status-pill{
+  display:inline-flex; align-items:center; gap:8px;
+  padding: 8px 14px; border-radius: 12px; font-weight:700; font-size:0.82rem;
+  white-space:nowrap; flex-shrink:0;
+}
+.status-dot{ width:14px; height:14px; border-radius:4px; display:inline-block; }
+.status-green{ background: rgba(47,122,114,0.14); color:#2F7A72; }
+.status-green .status-dot{ background:#3FAE9A; }
+.status-orange{ background: rgba(216,87,42,0.12); color:#B85C2E; }
+.status-orange .status-dot{ background:#E8823D; }
+.status-blue{ background: rgba(60,110,200,0.12); color:#3C6EC8; }
+.status-blue .status-dot{ background:#5A8DE8; }
+
+.confirm-card{
+  max-width: 480px; margin: 40px auto; background:#fff; border-radius:16px;
+  padding:28px 24px; box-shadow: 0 10px 24px rgba(23,35,61,0.1); text-align:center;
+}
+.confirm-card .big{ font-family:'Fraunces', serif; font-size:1.3rem; font-weight:700; margin-bottom:10px; }
+.confirm-actions{ display:flex; gap:10px; margin-top:18px; }
+
+/* ---- Modal ---- */
+.modal-overlay{
+  position:fixed; inset:0; background:rgba(23,35,61,0.55);
+  display:flex; align-items:center; justify-content:center; z-index:50; padding:20px;
+}
+.modal-card{
+  background:#fff; border-radius:16px; padding:26px 22px; max-width:360px; width:100%;
+  text-align:center; box-shadow: 0 20px 40px rgba(0,0,0,0.25);
+}
+.modal-card-half{
+  max-height:50vh; overflow-y:auto; position:relative; max-width:420px;
+}
+.modal-close{
+  position:absolute; top:12px; right:14px; background:none; border:none;
+  font-size:1.1rem; color:#888; cursor:pointer; padding:4px;
+}
+
+/* ---- 並排連結 chip（youtube / map 共用）---- */
+.chip-row{ display:flex; flex-wrap:wrap; gap:10px; margin-bottom:4px; }
+.chip-link{
+  display:inline-flex; align-items:center; gap:6px;
+  background: rgba(231,199,122,0.28); border:1.5px solid var(--sand); border-radius:999px;
+  padding:8px 16px; font-size:0.85rem; font-weight:600; color:var(--ink);
+  text-decoration:none; max-width:100%;
+}
+.chip-link:hover{ border-color: var(--teal); background: rgba(47,122,114,0.14); color: var(--teal); }
+
+/* ---- 封面圖片選擇器 ---- */
+.cover-picker{ display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+.cover-thumb{
+  width:150px; height:150px; border-radius:8px; object-fit:cover; cursor:pointer;
+  border:2px solid transparent; transition: border-color 0.15s;
+}
+.cover-thumb:hover{ border-color: var(--sand); }
+.cover-thumb.selected{ border-color: var(--teal); }
+
+/* ---- 活動下拉選單風格 ---- */
+.field select{
+  font-family:'Inter', sans-serif; font-size:0.9rem;
+  border:1.5px solid var(--line); border-radius:8px; padding:9px 10px;
+  background:#fff; color: var(--ink);
+}
+
+/* ---- 後台頁面通用面板 ---- */
+.panel{
+  background:#fff; border-radius:14px; padding:20px;
+  box-shadow: 0 8px 20px rgba(23,35,61,0.08); margin-bottom:18px;
+}
+.panel-title{
+  font-family:'Fraunces', serif; font-weight:700; font-size:1.05rem; margin: 0 0 14px;
+  display:flex; align-items:center; gap:8px;
+}
+.panel-title .tag{
+  font-family:'IBM Plex Mono', monospace; font-size:0.65rem; letter-spacing:0.1em;
+  background: var(--sand); color: var(--ink); padding:2px 8px; border-radius:10px;
+  text-transform:uppercase;
+}

@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<meta name="page-version" content="20260728-7">
+<title>flight-liff 診斷頁</title>
+<style>
+  body{background:#0a0a0f;color:#e5e7eb;font-family:-apple-system,sans-serif;padding:16px;margin:0;font-size:14px;line-height:1.6}
+  h1{font-size:18px;margin:0 0 16px}
+  h2{font-size:14px;color:#f59e0b;margin:24px 0 8px;border-bottom:1px solid #333;padding-bottom:4px}
+  .row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #1a1a1f}
+  .ok{color:#10b981}
+  .fail{color:#ef4444;font-weight:bold}
+  .pending{color:#6b7280}
+  .detail{font-size:11px;color:#9ca3af;white-space:pre-wrap;word-break:break-all;background:#111;padding:8px;border-radius:6px;margin-top:4px}
+  button{background:#d97706;color:#fff;border:none;padding:10px 16px;border-radius:8px;font-size:14px;margin-bottom:16px;margin-right:8px}
+  a{color:#60a5fa}
+</style>
+</head>
+<body>
+<h1>🔧 flight-liff 部署診斷頁</h1>
+<p id="testTime" style="color:#6b7280;font-size:12px;margin:-8px 0 4px"></p>
+<p style="margin:0 0 12px"><a href="#" id="backLink">← 回登記頁</a></p>
+<button onclick="location.reload()">重新檢查</button>
+<button onclick="copyMarkdown()" style="background:#0891b2">📋 複製診斷結果(Markdown)</button>
+<button onclick="forceReload()" style="background:#dc2626">🔄 強制清快取重新整理</button>
+<span id="copyMsg" style="font-size:12px;color:#10b981;margin-left:8px"></span>
+
+<h2>1. 檔案版本(直接讀原始文字,不執行,壞了也讀得到)</h2>
+<div id="versions">檢查中…</div>
+
+<h2>2. 逐一載入腳本(找出哪個檔案執行時出錯)</h2>
+<div id="loads">尚未開始</div>
+
+<h2>3. LIFF 環境與登入狀態（這次問題最關鍵）</h2>
+<div id="envInfo">尚未檢查</div>
+
+<h2>4. GAS 後端版本與 Sheet 欄位檢查</h2>
+<p style="font-size:12px;color:#9ca3af;margin:-4px 0 8px">
+  直接問 GAS 自己「你是哪個版本」「每個分頁實際有哪些欄位」，不用再靠猜的或翻 Google Sheet 對照。
+  如果 GAS 版本顯示舊的，代表 Apps Script 還沒重新部署；如果 flight_registrations 沒有 airport 欄位，
+  代表 Sheet 還沒手動加這一欄。
+</p>
+<div id="gasSchema">尚未檢查</div>
+
+<h2>5. GAS 連線測試</h2>
+<div id="apiTest">尚未開始</div>
+
+<script>
+const EXPECTED = "20260728-7";
+const EXPECTED_GAS_VERSION = "20260728-7";
+const versionsEl = document.getElementById('versions');
+const loadsEl = document.getElementById('loads');
+const apiEl = document.getElementById('apiTest');
+window.__diag = { versions: [], loads: [], api: [], env: [], gasSchema: [] };
+
+function qs(name) {
+  return new URLSearchParams(location.search).get(name) || "";
+}
+document.getElementById('backLink').href = 'index.html' + location.search;
+
+function extractVersion(text, patterns) {
+  for (const p of patterns) {
+    const m = text.match(p);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+function verCell(ver) {
+  const ok = ver === EXPECTED;
+  return `<span class="${ok ? 'ok' : 'fail'}">${ver || '(讀不到)'} ${ok ? '✓' : (ver ? '✗ 舊版' : '')}</span>`;
+}
+
+async function checkVersions() {
+  const files = [
+    { name: 'index.html',     patterns: [/<meta\s+name=["']page-version["']\s+content=["']([^"']+)["']/i] },
+    { name: 'overview.html',  patterns: [/<meta\s+name=["']page-version["']\s+content=["']([^"']+)["']/i] },
+    { name: 'admin.html',     patterns: [/<meta\s+name=["']page-version["']\s+content=["']([^"']+)["']/i] },
+    { name: 'claim.html',     patterns: [/<meta\s+name=["']page-version["']\s+content=["']([^"']+)["']/i] },
+    { name: 'debug.html',     patterns: [/<meta\s+name=["']page-version["']\s+content=["']([^"']+)["']/i] },
+    { name: 'flight.js',      patterns: [/FLIGHT_JS_VERSION:\s*([^\s*]+)/] },
+    { name: 'flight-data.js', patterns: [/FLIGHT_DATA_VERSION:\s*([^\s*]+)/] },
+    { name: 'flight.css',     patterns: [/FLIGHT_CSS_VERSION:\s*([^\s*]+)/] },
+  ];
+  let html = '';
+  for (const f of files) {
+    try {
+      const res = await fetch('./' + f.name + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) { html += `<div class="row"><span>${f.name}</span><span class="fail">HTTP ${res.status}</span></div>`; window.__diag.versions.push([f.name, 'HTTP ' + res.status]); continue; }
+      const text = await res.text();
+      const ver = extractVersion(text, f.patterns);
+      html += `<div class="row"><span>${f.name}</span>${verCell(ver)}</div>`;
+      window.__diag.versions.push([f.name, ver || '找不到版號']);
+    } catch (e) {
+      html += `<div class="row"><span>${f.name}</span><span class="fail">讀取失敗: ${e.message}</span></div>`;
+      window.__diag.versions.push([f.name, '讀取失敗: ' + e.message]);
+    }
+  }
+  versionsEl.innerHTML = html;
+}
+
+function loadScript(src) {
+  return new Promise((resolve) => {
+    const el = document.createElement('script');
+    el.src = src + '?t=' + Date.now();
+    const timer = setTimeout(() => resolve({ ok: false, msg: '逾時(10秒無回應)' }), 10000);
+    el.onload = () => { clearTimeout(timer); resolve({ ok: true }); };
+    el.onerror = () => { clearTimeout(timer); resolve({ ok: false, msg: '載入失敗(網路或404)' }); };
+    document.body.appendChild(el);
+  });
+}
+
+async function checkLoads() {
+  let html = '';
+  const errors = [];
+  window.addEventListener('error', function (e) {
+    errors.push((e.message || 'Script error') + (e.filename ? (' @ ' + e.filename.split('/').pop() + ':' + e.lineno) : ''));
+  }, true);
+
+  // 依實際頁面的載入順序：LIFF SDK -> main.js -> flight-data.js -> flight.js
+  const steps = [
+    ['LIFF SDK(CDN)', 'https://static.line-scdn.net/liff/edge/2/sdk.js'],
+    ['../assets/main.js', '../assets/main.js'],
+    ['flight-data.js', './flight-data.js'],
+    ['flight.js', './flight.js'],
+  ];
+
+  for (const [label, src] of steps) {
+    const before = errors.length;
+    const r = await loadScript(src);
+    await new Promise(res => setTimeout(res, 200));
+    const newErrs = errors.slice(before);
+    const ok = r.ok && newErrs.length === 0;
+    const msg = r.ok ? (newErrs.length ? '✗ 執行時出錯' : '✓ 載入+執行成功') : '✗ ' + r.msg;
+    html += `<div class="row"><span>${label}</span><span class="${ok ? 'ok' : 'fail'}">${msg}</span></div>`;
+    if (newErrs.length) html += `<div class="detail">${newErrs.join('\n')}</div>`;
+    window.__diag.loads.push([label, msg, newErrs.join('\n')]);
+    loadsEl.innerHTML = html;
+    if (!r.ok && label.indexOf('CDN') >= 0) {
+      html += '<div class="detail">CDN載入失敗，後面的檢查會跳過（不影響判斷本機檔案問題）</div>';
+      loadsEl.innerHTML = html;
+      return;
+    }
+  }
+
+  // 完整性檢查：關鍵函式是否都存在（load沒報錯不代表內容完整，常見於檔案沒複製完整）
+  const needFns = ['apiGet', 'apiPost', 'ensureLiff', 'requireLogin', 'loadConfig', 'getActivityId', 'initIndexPage', 'initOverviewPage', 'initAdminPage', 'flightOptionsHtml'];
+  const missing = needFns.filter(n => typeof window[n] !== 'function');
+  const fnOk = missing.length === 0;
+  const fnMsg = fnOk ? '✓ 關鍵函式齊全' : '✗ 有缺漏(檔案可能沒複製完整或版本不同步)';
+  const fnDetail = missing.length ? '缺函式: ' + missing.join(', ') : '';
+  html += `<div class="row"><span>關鍵函式完整性</span><span class="${fnOk ? 'ok' : 'fail'}">${fnMsg}</span></div>`;
+  if (fnDetail) html += `<div class="detail">${fnDetail}</div>`;
+  window.__diag.loads.push(['關鍵函式完整性', fnMsg, fnDetail]);
+
+  html += '<div class="detail" style="margin-top:12px;color:#f59e0b">檢查完成。如果某項顯示✗，上面的詳細內容就是實際錯誤，按上面「複製診斷結果」直接貼給我即可。</div>';
+  loadsEl.innerHTML = html;
+}
+
+async function checkGasSchema() {
+  const el = document.getElementById('gasSchema');
+  window.__diag.gasSchema = [];
+  const push = (k, v) => { window.__diag.gasSchema.push([k, v]); };
+
+  if (typeof apiGet !== 'function') {
+    el.innerHTML = '<div class="row"><span class="pending">main.js 未成功載入，跳過檢查</span></div>';
+    return;
+  }
+  try {
+    const info = await apiGet('flightDebugInfo');
+    let html = '';
+
+    const gasOk = info.gasVersion === EXPECTED_GAS_VERSION;
+    html += `<div class="row"><span>GAS 版本</span><span class="${gasOk ? 'ok' : 'fail'}">${info.gasVersion || '(讀不到)'} ${gasOk ? '✓ 最新' : '✗ 舊版，Apps Script 需要重新部署'}</span></div>`;
+    push('GAS 版本', `${info.gasVersion || '(讀不到)'}（期望：${EXPECTED_GAS_VERSION}）`);
+
+    const sheets = info.sheets || {};
+    Object.keys(sheets).forEach(name => {
+      const headers = sheets[name] || [];
+      html += `<div class="row"><span>${name}</span><span class="${headers.length ? 'ok' : 'fail'}">${headers.length} 個欄位</span></div>`;
+      html += `<div class="detail">${headers.join(', ') || '(空的或讀取失敗)'}</div>`;
+      push(name, headers.join(', ') || '(空的或讀取失敗)');
+    });
+
+    if (sheets.flight_registrations) {
+      const hasAirport = sheets.flight_registrations.includes('airport');
+      html += `<div class="row"><span>flight_registrations 是否有 airport 欄位</span><span class="${hasAirport ? 'ok' : 'fail'}">${hasAirport ? '✓ 有' : '✗ 沒有，請去 Sheet 最後一欄手動新增'}</span></div>`;
+      push('flight_registrations 有 airport 欄位', hasAirport ? '有' : '沒有');
+    }
+
+    el.innerHTML = html;
+  } catch (e) {
+    el.innerHTML = `<div class="row"><span class="fail">✗ ${e.message}</span></div>`;
+    push('錯誤', e.message);
+  }
+}
+
+async function runApiTest() {
+  let html = '';
+  // activityId 現在是寫死在 flight-data.js 的 FIXED_ACTIVITY_ID，不透過網址參數，
+  // 跟其他頁面（index/overview/admin）保持一致的行為，這裡才能真的測到跟正式頁面一樣的結果
+  const activityId = (typeof FIXED_ACTIVITY_ID !== "undefined") ? FIXED_ACTIVITY_ID : qs('activityId');
+  window.__diag.api = [];
+
+  if (typeof apiGet !== 'function' || typeof ensureLiff !== 'function') {
+    apiEl.innerHTML = '<div class="row"><span class="pending">main.js 未成功載入，跳過連線測試</span></div>';
+    return;
+  }
+
+  try { await loadConfig(); } catch (e) {}
+
+  let userId = 'debug-test-user';
+  try {
+    const ok = await ensureLiff();
+    if (ok && liff.isLoggedIn && liff.isLoggedIn()) {
+      const profile = await liff.getProfile();
+      userId = profile.userId;
+    }
+  } catch (e) {}
+
+  const tests = [
+    { name: 'config', run: () => apiGet('config') },
+    { name: 'flightMy', run: () => apiGet('flightMy', { activityId, userId }) },
+    { name: 'flightOverview', run: () => apiGet('flightOverview', { activityId }) },
+  ];
+
+  for (const t of tests) {
+    const start = Date.now();
+    try {
+      const data = await t.run();
+      const ms = Date.now() - start;
+      html += `<div class="row"><span>${t.name}</span><span class="ok">✓ 成功 (${ms}ms)</span></div>`;
+      window.__diag.api.push([t.name, '✓ 成功', JSON.stringify(data).slice(0, 300)]);
+    } catch (e) {
+      const ms = Date.now() - start;
+      html += `<div class="row"><span>${t.name}</span><span class="fail">✗ ${e.message} (${ms}ms)</span></div>`;
+      html += `<div class="detail">${e.message}</div>`;
+      window.__diag.api.push([t.name, '✗ ' + e.message, '']);
+    }
+    apiEl.innerHTML = html;
+  }
+  html += `<div class="detail" style="margin-top:8px;color:#6b7280">activityId=${activityId || '(無，網址沒帶這個參數)'}／userId=${userId}</div>`;
+  apiEl.innerHTML = html;
+}
+
+function forceReload() {
+  const url = new URL(location.href);
+  url.searchParams.set('_r', Date.now());
+  location.href = url.toString();
+}
+
+function copyMarkdown() {
+  const d = window.__diag;
+  let md = '### flight-liff 部署診斷結果\n\n測試時間：' + new Date().toLocaleString('zh-TW', { hour12: false }) + '\n\n**檔案版本**\n\n';
+  d.versions.forEach(([name, ver]) => { md += `- ${name}: \`${ver}\`\n`; });
+  md += '\n**逐一載入腳本**\n\n';
+  d.loads.forEach(([name, status, detail]) => {
+    md += `- ${name}: ${status}\n`;
+    if (detail) md += '  ```\n  ' + detail.replace(/\n/g, '\n  ') + '\n  ```\n';
+  });
+  md += '\n**LIFF 環境與登入狀態**\n\n';
+  (d.env || []).forEach(([k, v]) => { md += `- ${k}: ${v}\n`; });
+  md += '\n**GAS 後端版本與 Sheet 欄位**\n\n';
+  (d.gasSchema || []).forEach(([k, v]) => { md += `- ${k}: ${v}\n`; });
+  md += '\n**GAS 連線測試**\n\n';
+  (d.api || []).forEach(([name, status]) => { md += `- ${name}: ${status}\n`; });
+  md += `\n(裝置: ${navigator.userAgent})\n(網址: ${location.href})\n`;
+
+  const done = () => { document.getElementById('copyMsg').textContent = '✓ 已複製，可以直接貼給我了'; setTimeout(() => { document.getElementById('copyMsg').textContent = ''; }, 3000); };
+  const fail = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = md; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      document.execCommand('copy'); document.body.removeChild(ta);
+      done();
+    } catch (e) { document.getElementById('copyMsg').textContent = '複製失敗，請手動截圖'; }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(md).then(done).catch(fail);
+  } else { fail(); }
+}
+
+document.getElementById('testTime').textContent = '測試時間：' + new Date().toLocaleString('zh-TW', { hour12: false });
+async function checkEnvInfo() {
+  const el = document.getElementById('envInfo');
+  window.__diag.env = [];
+  const push = (k, v) => { window.__diag.env.push([k, String(v)]); };
+
+  if (typeof ensureLiff === 'undefined') {
+    el.innerHTML = '<div class="row"><span class="pending">main.js 尚未載入完成，請等「逐一載入腳本」跑完</span></div>';
+    push('狀態', 'main.js 尚未載入完成');
+    return;
+  }
+  let html = '';
+  // debug 頁的目的就是要看「現在真正部署的是什麼」，這裡先清掉設定值快取（app_config／flight_config），
+  // 確保 loadFlightConfig() 一定重新打一次 GAS，不會被 24 小時內的舊快取蓋過去
+  try {
+    localStorage.removeItem('cache:app_config');
+    localStorage.removeItem('cache:flight_config');
+  } catch (e) {}
+  try {
+    await loadFlightConfig();
+  } catch (e) {
+    html += `<div class="row"><span>loadFlightConfig()</span><span class="fail">✗ ${e.message}</span></div>`;
+    push('loadFlightConfig()', '✗ ' + e.message);
+  }
+  html += `<div class="row"><span>RUNTIME.liffId（目前實際會拿去 liff.init() 的值）</span><span class="ok">${RUNTIME.liffId || '(空白，異常)'}</span></div>`;
+  push('RUNTIME.liffId', RUNTIME.liffId || '(空白，異常)');
+  html += `<div class="detail">精確內容（用來抓隱藏空白/換行等看不出來的字元）：長度=${(RUNTIME.liffId || '').length}，JSON=${JSON.stringify(RUNTIME.liffId)}</div>`;
+  push('RUNTIME.liffId 精確內容', `長度=${(RUNTIME.liffId || '').length}，JSON=${JSON.stringify(RUNTIME.liffId)}`);
+
+  let ok = false;
+  try {
+    ok = await ensureLiff();
+  } catch (e) {
+    html += `<div class="row"><span>liff.init()</span><span class="fail">✗ ${e.message}</span></div>`;
+    push('liff.init() 錯誤', e.message);
+  }
+  html += `<div class="row"><span>liff.init() 是否成功</span><span class="${ok ? 'ok' : 'fail'}">${ok ? '✓ 成功' : '✗ 失敗'}</span></div>`;
+  push('liff.init() 是否成功', ok ? '成功' : '失敗');
+  // ensureLiff() 自己內部把 liff.init() 的錯誤接住了，不會真的往外丟例外，
+  // 錯誤訊息存在 main.js 的 liffLastError 這個變數裡，這裡要另外抓出來顯示
+  if (!ok && typeof liffLastError !== 'undefined' && liffLastError) {
+    html += `<div class="row"><span>liff.init() 實際失敗原因</span><span class="fail">${liffLastError}</span></div>`;
+    push('liff.init() 實際失敗原因', liffLastError);
+  }
+
+  if (ok) {
+    html += `<div class="row"><span>liff.isInClient()</span><span>${liff.isInClient()}</span></div>`;
+    push('liff.isInClient()', liff.isInClient());
+    html += `<div class="row"><span>liff.getLineVersion()</span><span>${liff.getLineVersion ? liff.getLineVersion() : '(無法取得)'}</span></div>`;
+    push('liff.getLineVersion()', liff.getLineVersion ? liff.getLineVersion() : '(無法取得)');
+    const loggedIn = liff.isLoggedIn();
+    html += `<div class="row"><span>liff.isLoggedIn()</span><span class="${loggedIn ? 'ok' : 'fail'}">${loggedIn}</span></div>`;
+    push('liff.isLoggedIn()', loggedIn);
+    if (loggedIn) {
+      try {
+        const profile = await liff.getProfile();
+        html += `<div class="row"><span>userId</span><span class="ok">${profile.userId}</span></div>`;
+        html += `<div class="row"><span>displayName</span><span class="ok">${profile.displayName}</span></div>`;
+        push('userId', profile.userId);
+        push('displayName', profile.displayName);
+      } catch (e) {
+        html += `<div class="row"><span>liff.getProfile()</span><span class="fail">✗ ${e.message}</span></div>`;
+        push('liff.getProfile() 錯誤', e.message);
+      }
+    }
+  }
+  html += `<div class="detail">目前網址：${location.href}</div>`;
+  push('目前網址', location.href);
+  el.innerHTML = html;
+}
+
+checkVersions();
+checkLoads().then(() => Promise.all([checkEnvInfo(), checkGasSchema(), runApiTest()]));
+</script>
+<h2>6. LIFF 分享功能測試（shareTargetPicker）</h2>
+<p style="font-size:12px;color:#9ca3af;margin:-4px 0 8px">
+  用最簡單的純文字訊息測試分享功能，藉此排除「是 LINE 帳號/Channel 設定問題」還是「是我們自己的 Flex 內容問題」。
+  如果連這個最簡單的測試在 LINE App 裡都是空白，代表問題出在 LINE Developers Console 的 Share Target Picker 設定或帳號權限，
+  不是我們的程式碼；如果這個測試正常、只有實際分享按鈕空白，才需要回頭檢查 Flex 內容。
+</p>
+<div id="shareTest">尚未測試</div>
+<button onclick="testShareTargetPicker()" style="background:#7c3aed">🧪 測試純文字分享</button>
+
+<script>
+async function testShareTargetPicker() {
+  const el = document.getElementById('shareTest');
+  el.innerHTML = '測試中…';
+  try {
+    if (typeof liff === 'undefined') { el.innerHTML = '<span class="fail">✗ LIFF SDK 未載入</span>'; return; }
+    if (typeof ensureLiff === 'undefined') { el.innerHTML = '<span class="fail">✗ main.js 尚未載入完成，請等上方「逐一載入腳本」跑完再試一次</span>'; return; }
+    const ok = await ensureLiff();
+    if (!ok) { el.innerHTML = '<span class="fail">✗ liff.init() 失敗</span>'; return; }
+    if (!liff.isLoggedIn()) { el.innerHTML = '<span class="fail">✗ 尚未登入，請先登入再測試</span>'; return; }
+    const info = [];
+    info.push('isInClient(): ' + liff.isInClient());
+    info.push('getLineVersion(): ' + (liff.getLineVersion ? liff.getLineVersion() : '(無法取得)'));
+    info.push('isApiAvailable("shareTargetPicker"): ' + liff.isApiAvailable('shareTargetPicker'));
+    el.innerHTML = '<div class="detail">' + info.join('\n') + '</div><div>呼叫 shareTargetPicker 中，請留意畫面是否正常跳出好友選擇畫面…</div>';
+
+    if (!liff.isApiAvailable('shareTargetPicker')) {
+      el.innerHTML += '<div class="row"><span class="fail">✗ shareTargetPicker 在此環境不可用（多半是 Developers Console 的 Share Target Picker 尚未開啟/同意條款）</span></div>';
+      return;
+    }
+    const result = await liff.shareTargetPicker([{ type: 'text', text: '這是 flight-liff 的分享功能測試 ' + new Date().toLocaleTimeString('zh-TW') }]);
+    el.innerHTML += `<div class="row"><span class="ok">✓ shareTargetPicker 呼叫完成，回傳結果：${JSON.stringify(result)}</span></div>`;
+  } catch (e) {
+    el.innerHTML += `<div class="row"><span class="fail">✗ 發生例外：${e.message}</span></div>`;
+  }
+}
+</script>
+
+</body>
+</html>
