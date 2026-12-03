@@ -360,6 +360,7 @@ window.PAGES["detail"] = {
         const refUserId = params.get("refId");
         const refDisplayName = params.get("refName");
         recordVisit(a.id, refUserId ? { refUserId, refDisplayName } : null);
+        if(profile) noteViewedInMeCache(profile.userId, a);
 
         setupRefreshButton(document.getElementById("refreshBtn"), document.getElementById("cacheTimeLabel"), fetchedAt, async ()=>{
           const statusEl = document.getElementById("cacheStatusMsg");
