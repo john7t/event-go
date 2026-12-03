@@ -872,6 +872,36 @@ async function adminSyncActivitiesFile(requestedBy) {
   return apiPost("syncActivitiesFile", { requestedBy });
 }
 
+// 管理員功能表的「🔄 立即同步所有活動」：任何頁面的按鈕只要加上 class="js-sync-all" 就會生效。
+// 會讓 GAS 重讀 Sheet、整份重寫公開試算表與 GitHub 備援快照，失敗時直接顯示原因。
+const SYNC_ALL_LABEL = "🔄 立即同步所有活動";
+async function syncAllActivitiesFromMenu(btn) {
+  if (!confirm("把 Sheet 上所有活動重新發布到公開表（含 GitHub 備援）。\n\n平常不用按；直接改過 Sheet 想馬上生效，或懷疑資料沒同步時再用。\n\n要繼續嗎？")) return;
+  const profile = await getCurrentProfileIfAvailable();
+  if (!profile) { alert("請先用 LINE 登入"); return; }
+  btn.disabled = true;
+  btn.textContent = "同步中…";
+  try {
+    const res = await adminSyncActivitiesFile(profile.userId);
+    // 清掉這支手機上的活動暫存，回到列表／詳情就會讀到剛發布的最新資料
+    try {
+      Object.keys(localStorage).forEach(k => {
+        if (k === cacheKey("activities_list") || k.indexOf(cacheKey("activity:")) === 0) localStorage.removeItem(k);
+      });
+    } catch (e) {}
+    alert(`同步完成${res && res.count != null ? `：共 ${res.count} 筆活動` : ""}`);
+  } catch (e) {
+    alert("同步失敗：" + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = SYNC_ALL_LABEL;
+  }
+}
+document.addEventListener("click", e => {
+  const btn = e.target.closest && e.target.closest(".js-sync-all");
+  if (btn && !btn.disabled) { e.preventDefault(); syncAllActivitiesFromMenu(btn); }
+});
+
 /* ============================================================
    支付登記（匯款/LINE Pay/現金）
    ============================================================ */

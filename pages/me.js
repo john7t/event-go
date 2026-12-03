@@ -293,6 +293,7 @@ window.PAGES["me"] = {
             <a class="btn-dark" href="admin/waitlist.html">候補管理</a>
             <a class="btn-dark" href="admin/visit-log.html">閱讀記錄</a>
             <a class="btn-dark" href="admin/managers.html">管理申請</a>
+            <button type="button" class="btn-dark js-sync-all">🔄 立即同步所有活動</button>
           `;
         } else {
           alert("您目前非授權管理員！");
